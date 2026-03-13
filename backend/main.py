@@ -2,16 +2,34 @@
 Sentinel AML — FastAPI Application Entry Point
 """
 
+import logging
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from services.data_ingestion import load_all_data, get_transactions
 from services.rag_pipeline import build_evidence_index
 from routers import alerts, graph, sar, audit, timing
 
+logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Load data and build indexes on startup."""
+    logger.info("Starting Sentinel AML backend...")
+    load_all_data()
+    transactions = get_transactions()
+    build_evidence_index(transactions)
+    logger.info("All systems ready!")
+    yield
+
+
 app = FastAPI(
     title="Sentinel AML Investigator",
     description="GenAI-powered AML co-investigator API",
     version="1.0.0",
+    lifespan=lifespan,
 )
 
 # CORS for frontend
@@ -29,16 +47,6 @@ app.include_router(graph.router)
 app.include_router(sar.router)
 app.include_router(audit.router)
 app.include_router(timing.router)
-
-
-@app.on_event("startup")
-def startup_event():
-    """Load data and build indexes on startup."""
-    print("🚀 Starting Sentinel AML backend...")
-    load_all_data()
-    transactions = get_transactions()
-    build_evidence_index(transactions)
-    print("✅ All systems ready!")
 
 
 @app.get("/")

@@ -4,8 +4,11 @@ Loads synthetic datasets into in-memory stores.
 """
 
 import json
+import logging
 import os
 from typing import Optional
+
+logger = logging.getLogger(__name__)
 
 DATA_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data")
 
@@ -16,12 +19,19 @@ _transactions: list[dict] = []
 _sanctions: list[dict] = []
 _alerts: list[dict] = []
 
+# O(1) lookup indexes (built during load_all_data)
+_entity_index: dict[str, dict] = {}
+_account_index: dict[str, dict] = {}
+_alert_index: dict[str, dict] = {}
+_tx_index: dict[str, dict] = {}
+
 _loaded = False
 
 
 def load_all_data():
     """Load all datasets from JSON files into memory."""
     global _entities, _accounts, _transactions, _sanctions, _alerts, _loaded
+    global _entity_index, _account_index, _alert_index, _tx_index
 
     if _loaded:
         return
@@ -51,9 +61,17 @@ def load_all_data():
             elif key == "alerts":
                 _alerts = data
 
+    # Build O(1) lookup indexes
+    _entity_index = {e["entity_id"]: e for e in _entities}
+    _account_index = {a["account_id"]: a for a in _accounts}
+    _alert_index = {a["alert_id"]: a for a in _alerts}
+    _tx_index = {t["tx_id"]: t for t in _transactions}
+
     _loaded = True
-    print(f"✅ Data loaded: {len(_entities)} entities, {len(_accounts)} accounts, "
-          f"{len(_transactions)} transactions, {len(_sanctions)} sanctions, {len(_alerts)} alerts")
+    logger.info(
+        "Data loaded: %d entities, %d accounts, %d transactions, %d sanctions, %d alerts",
+        len(_entities), len(_accounts), len(_transactions), len(_sanctions), len(_alerts),
+    )
 
 
 def get_entities() -> list[dict]:
@@ -77,15 +95,15 @@ def get_alerts() -> list[dict]:
 
 
 def get_alert_by_id(alert_id: str) -> Optional[dict]:
-    return next((a for a in _alerts if a["alert_id"] == alert_id), None)
+    return _alert_index.get(alert_id)
 
 
 def get_entity_by_id(entity_id: str) -> Optional[dict]:
-    return next((e for e in _entities if e["entity_id"] == entity_id), None)
+    return _entity_index.get(entity_id)
 
 
 def get_account_by_id(account_id: str) -> Optional[dict]:
-    return next((a for a in _accounts if a["account_id"] == account_id), None)
+    return _account_index.get(account_id)
 
 
 def get_transactions_for_entity(entity_id: str) -> list[dict]:
@@ -94,8 +112,7 @@ def get_transactions_for_entity(entity_id: str) -> list[dict]:
 
 
 def get_transactions_by_ids(tx_ids: list[str]) -> list[dict]:
-    id_set = set(tx_ids)
-    return [t for t in _transactions if t["tx_id"] in id_set]
+    return [_tx_index[tid] for tid in tx_ids if tid in _tx_index]
 
 
 def get_accounts_for_entity(entity_id: str) -> list[dict]:
